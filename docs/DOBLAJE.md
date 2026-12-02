@@ -3,7 +3,7 @@
 > Estado: **fase 1 publicada en la 1.2.0** (una persona) y **fase 2 en la 1.3.0** (varias personas, ver §10).
 > Decisiones del usuario (22/10/2026):
 > traducción con un **modelo de IA local grande**, hablantes **detectados automáticamente y corregibles**, solo a
-> **castellano**, vídeos de hasta **10 minutos**, voz original de fondo **opcional** (ver §8).
+> **castellano**, vídeos de hasta **30 minutos** (10 en la primera versión), voz original de fondo **opcional** (ver §8).
 
 ## 1. Qué hace
 
@@ -160,7 +160,8 @@ usuario (`VIDEOSMUESTRA`: una persona, 7:44; dos personas, 3:31).
 
 1. **Idioma de destino:** solo **castellano** en la primera versión (el de origen, el que detecte Whisper). Los demás
    idiomas del motor principal, más adelante.
-2. **Duración máxima:** **10 minutos** de vídeo en la primera versión; con más, se avisa y no se empieza.
+2. **Duración máxima:** **10 minutos** de vídeo en la primera versión; con más, se avisa y no se empieza. **Subida a 30 minutos
+   en la 1.7.11 (02/12/2026)**, a petición del usuario: solo crece el tiempo (unos 75–90 minutos de trabajo).
 3. **Voz original de fondo:** **sí, como opción** al exportar (por defecto, quitada).
 4. **Vídeos de prueba:** los busca el usuario (uno con una persona y otro con dos o más). La fase 0 empieza cuando
    los tenga y lo diga.

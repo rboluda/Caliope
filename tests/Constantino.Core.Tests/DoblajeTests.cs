@@ -175,9 +175,11 @@ public sealed class DoblajeTests : IDisposable
     }
 
     [Fact]
-    public void No_admite_videos_de_mas_de_diez_minutos()
+    public void No_admite_videos_de_mas_de_treinta_minutos()
     {
-        Assert.Throws<InvalidOperationException>(() => _almacen.Crear(Path.Combine(_carpeta, "largo.mp4"), 601));
+        var e = Assert.Throws<InvalidOperationException>(() => _almacen.Crear(Path.Combine(_carpeta, "largo.mp4"), 3905));
+        Assert.Contains("65:05", e.Message);
+        Assert.Equal("doce-minutos", _almacen.Crear(Path.Combine(_carpeta, "Doce minutos.mp4"), 741.9).Id);
         var p = _almacen.Crear(Path.Combine(_carpeta, "Mi vídeo.mp4"), 120);
         Assert.Equal(p, _almacen.Abrir(p.Id));
         Assert.Equal("mi-video", p.Id);

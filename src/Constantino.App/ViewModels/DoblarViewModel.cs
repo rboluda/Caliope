@@ -301,21 +301,26 @@ public sealed partial class DoblarViewModel(ServicioDoblaje doblaje, ServicioVoc
             Title = T("Elige el vídeo que quieres doblar"),
             Filter = T("Vídeos") + "|*.mp4;*.mov;*.mkv;*.webm;*.avi;*.m4v",
         };
-        if (dialogo.ShowDialog() != true || _almacen is null)
+        if (dialogo.ShowDialog() != true)
             return;
         Error = null;
+        ErrorNuevo = null;
         try
         {
+            var almacen = _almacen ??= await doblaje.AlmacenAsync();
             var duracion = await doblaje.DuracionAsync(dialogo.FileName);
-            var p = _almacen.Crear(dialogo.FileName, duracion);
+            var p = almacen.Crear(dialogo.FileName, duracion);
             Proyectos.Insert(0, new OpcionDoblaje(p.Id, p.Nombre));
             ProyectoSeleccionado = Proyectos[0];
         }
-        catch (Exception e) when (e is InvalidOperationException or IOException)
+        catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
         {
-            Error = e.Message;
+            ErrorNuevo = e.Message;
         }
     }
+
+    /// <summary>Por qué no se ha podido empezar un doblaje con el vídeo elegido (se ve aunque no haya ninguno abierto).</summary>
+    [ObservableProperty] public partial string? ErrorNuevo { get; set; }
 
     /// <summary>Todo de una vez: guion, frases (solo las que falten o hayan cambiado) y exportación.</summary>
     [RelayCommand]

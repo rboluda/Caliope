@@ -14,7 +14,7 @@
             <TextBlock
                 Margin="0,4,0,16"
                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                Text="{l:T 'Dobla un vídeo en inglés al castellano conservando la voz de quien habla: Calíope separa la voz de la música, distingue a cada persona, transcribe, traduce y vuelve a decir cada frase con su timbre original y pronunciación castellana. Vídeos de hasta 10 minutos y hasta 4 personas.'}"
+                Text="{l:T 'Dobla un vídeo en inglés al castellano conservando la voz de quien habla: Calíope separa la voz de la música, distingue a cada persona, transcribe, traduce y vuelve a decir cada frase con su timbre original y pronunciación castellana. Vídeos de hasta 30 minutos y hasta 4 personas; cada 10 minutos de vídeo tardan unos 25–30 en doblarse.'}"
                 TextWrapping="Wrap" />
 
             <!--  Falta algo por instalar  -->
@@ -70,6 +70,14 @@
                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                         Text="{l:T 'Empieza con «Nuevo doblaje…» y elige un vídeo.'}"
                         Visibility="{Binding ViewModel.HayProyecto, Converter={StaticResource BoolInversoAVisibilidad}}" />
+                    <!--  Aquí y no abajo: sin un doblaje abierto, la tarjeta de abajo no se ve y el vídeo «no hacía nada».  -->
+                    <ui:InfoBar
+                        Margin="0,12,0,0"
+                        IsClosable="False"
+                        IsOpen="{Binding ViewModel.ErrorNuevo, Converter={StaticResource TextoNoVacio}}"
+                        Message="{Binding ViewModel.ErrorNuevo}"
+                        Severity="Warning"
+                        Title="{l:T 'No se puede doblar este vídeo'}" />
                 </StackPanel>
             </ui:Card>
 

@@ -75,8 +75,11 @@ public sealed record ProyectoDoblaje(
 /// </summary>
 public sealed class AlmacenDoblajes(string carpeta)
 {
-    /// <summary>Duración máxima de un vídeo en la primera versión.</summary>
-    public static readonly TimeSpan DuracionMaxima = TimeSpan.FromMinutes(10);
+    /// <summary>
+    /// Duración máxima de un vídeo: 10 minutos en la primera versión y 30 desde la 1.7.11. Todo se hace y se guarda por
+    /// partes (tandas de traducción, frase a frase), así que solo crece el tiempo: unos 25–30 minutos por cada 10 de vídeo.
+    /// </summary>
+    public static readonly TimeSpan DuracionMaxima = TimeSpan.FromMinutes(30);
 
     private static readonly JsonSerializerOptions Opciones = new(JsonSerializerDefaults.Web)
     {
@@ -99,7 +102,7 @@ public sealed class AlmacenDoblajes(string carpeta)
     {
         if (duracion > DuracionMaxima.TotalSeconds)
             throw new InvalidOperationException(T("El vídeo dura {0}; de momento se pueden doblar vídeos de hasta {1} minutos.",
-                TimeSpan.FromSeconds(duracion).ToString(@"m\:ss"), DuracionMaxima.TotalMinutes));
+                $"{(int)(duracion / 60)}:{(int)(duracion % 60):00}", DuracionMaxima.TotalMinutes));
         var nombre = Path.GetFileNameWithoutExtension(video);
         var baseId = Textos.Slug(nombre, "doblaje");
         var id = baseId;
