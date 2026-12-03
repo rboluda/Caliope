@@ -99,6 +99,44 @@
                         IsChecked="{Binding ViewModel.VozOriginalDeFondo}"
                         IsEnabled="{Binding ViewModel.Libre}" />
 
+                    <!--  Guardar en (como en HandBrake)  -->
+                    <TextBlock Margin="0,16,0,6" Text="{l:T 'Guardar en'}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ui:TextBox
+                            IsEnabled="{Binding ViewModel.Libre}"
+                            PlaceholderText="{l:T 'Carpeta donde se guarda el vídeo doblado'}"
+                            Text="{Binding ViewModel.CarpetaSalida, UpdateSourceTrigger=LostFocus}"
+                            ToolTip="{l:T 'Escribe o pega una carpeta, o usa «Examinar…». Si lo dejas vacío, se guarda en la carpeta «Audio» del proyecto.'}" />
+                        <ui:Button
+                            Grid.Column="1"
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Stretch"
+                            Command="{Binding ViewModel.ExaminarSalidaCommand}"
+                            Content="{l:T 'Examinar…'}"
+                            IsEnabled="{Binding ViewModel.Libre}" />
+                        <ui:Button
+                            Grid.Column="2"
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Stretch"
+                            Command="{Binding ViewModel.AbrirCarpetaCommand}"
+                            ToolTip="{l:T 'Abrir la carpeta donde se guarda'}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Margin="0,0,8,0" Symbol="FolderOpen24" />
+                                <TextBlock Text="{l:T 'Abrir la carpeta'}" />
+                            </StackPanel>
+                        </ui:Button>
+                    </Grid>
+                    <TextBlock
+                        Margin="0,6,0,0"
+                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                        Text="{Binding ViewModel.TextoSalida}"
+                        TextWrapping="Wrap" />
+
                     <StackPanel Margin="0,16,0,0" Orientation="Horizontal">
                         <ui:Button Appearance="Primary" Command="{Binding ViewModel.DoblarCommand}" IsEnabled="{Binding ViewModel.Libre}">
                             <StackPanel Orientation="Horizontal">
@@ -128,11 +166,15 @@
                             Visibility="{Binding ViewModel.Ocupado, Converter={StaticResource BoolAVisibilidad}}"
                             Value="{Binding ViewModel.Fraccion, Mode=OneWay}" />
                     </StackPanel>
-                    <ui:Button
-                        Margin="0,10,0,0"
-                        Command="{Binding ViewModel.AbrirVideoCommand}"
-                        Content="{l:T 'Ver el vídeo doblado'}"
-                        Visibility="{Binding ViewModel.VideoExportado, Converter={StaticResource NoNuloAVisibilidad}}" />
+                    <StackPanel Margin="0,10,0,0" Orientation="Horizontal" Visibility="{Binding ViewModel.VideoExportado, Converter={StaticResource NoNuloAVisibilidad}}">
+                        <ui:Button Command="{Binding ViewModel.AbrirVideoCommand}" Content="{l:T 'Ver el vídeo doblado'}" />
+                        <ui:Button Margin="8,0,0,0" Command="{Binding ViewModel.AbrirCarpetaCommand}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Margin="0,0,8,0" Symbol="FolderOpen24" />
+                                <TextBlock Text="{l:T 'Abrir la carpeta'}" />
+                            </StackPanel>
+                        </ui:Button>
+                    </StackPanel>
                     <ui:InfoBar
                         Margin="0,12,0,0"
                         IsClosable="False"
@@ -142,6 +184,69 @@
                         Title="{l:T 'No se ha podido doblar'}" />
                 </StackPanel>
             </ui:Card>
+
+            <!--  Archivos del proyecto: lo que ocupa y limpiar (plegado: es mantenimiento)  -->
+            <ui:CardExpander Margin="0,8,0,0" Visibility="{Binding ViewModel.HayProyecto, Converter={StaticResource BoolAVisibilidad}}">
+                <ui:CardExpander.Icon>
+                    <ui:SymbolIcon Symbol="Storage24" />
+                </ui:CardExpander.Icon>
+                <ui:CardExpander.Header>
+                    <TextBlock FontWeight="SemiBold" Text="{Binding ViewModel.TituloArchivos}" />
+                </ui:CardExpander.Header>
+                <StackPanel>
+                    <ItemsControl ItemsSource="{Binding ViewModel.Archivos}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:FilaArchivos}">
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200" />
+                                        <ColumnDefinition Width="90" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Nombre}" />
+                                    <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding Tamano}" />
+                                    <TextBlock
+                                        Grid.Column="2"
+                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                        Text="{Binding Explicacion}"
+                                        TextWrapping="Wrap" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ui:InfoBar
+                        Margin="0,4,0,8"
+                        IsClosable="False"
+                        IsOpen="{Binding ViewModel.AvisoVideo, Converter={StaticResource TextoNoVacio}}"
+                        Message="{Binding ViewModel.AvisoVideo}"
+                        Severity="Warning"
+                        Title="{l:T 'Falta el vídeo original'}" />
+                    <WrapPanel Margin="0,4,0,0">
+                        <ui:Button
+                            Margin="0,0,8,8"
+                            Command="{Binding ViewModel.LiberarEspacioCommand}"
+                            Content="{l:T 'Liberar espacio'}"
+                            IsEnabled="{Binding ViewModel.PuedeLiberar}"
+                            ToolTip="{l:T 'Quita el audio sacado del vídeo y los restos de frases a medias. No se pierde nada.'}" />
+                        <ui:Button
+                            Margin="0,0,8,8"
+                            Command="{Binding ViewModel.QuitarSeparadoCommand}"
+                            Content="{l:T 'Quitar la voz y el fondo separados'}"
+                            IsEnabled="{Binding ViewModel.PuedeQuitarSeparado}"
+                            ToolTip="{l:T 'Para cuando el doblaje está terminado. Se conservan el guion y las frases; si hace falta, se vuelven a separar del vídeo original.'}" />
+                        <ui:Button
+                            Margin="0,0,8,8"
+                            Command="{Binding ViewModel.VolverAEmpezarCommand}"
+                            Content="{l:T 'Volver a empezar'}"
+                            IsEnabled="{Binding ViewModel.PuedeEmpezar}"
+                            ToolTip="{l:T 'Quita todo lo hecho (guion, traducción y frases) y deja el proyecto como nuevo. Lo exportado se queda.'}" />
+                    </WrapPanel>
+                    <TextBlock
+                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                        Text="{l:T 'Lo que se quita va a la papelera de Windows.'}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </ui:CardExpander>
 
             <!--  Personas  -->
             <ui:Card Margin="0,8,0,0" Visibility="{Binding ViewModel.ResumenHablantes, Converter={StaticResource NoNuloAVisibilidad}}">

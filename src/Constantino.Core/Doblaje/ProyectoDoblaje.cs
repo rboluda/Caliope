@@ -50,6 +50,7 @@ public sealed record FraseDoblaje(
 public sealed record HablanteDoblaje(int Id, string Nombre, string? VozPronunciacion, double ReferenciaInicio, double ReferenciaFin);
 
 /// <param name="Video">Ruta del vídeo original (no se copia).</param>
+/// <param name="CarpetaSalida">Dónde se guarda lo exportado («Guardar en»); sin ella, «Audio» dentro del proyecto.</param>
 public sealed record ProyectoDoblaje(
     string Id,
     string Nombre,
@@ -60,7 +61,8 @@ public sealed record ProyectoDoblaje(
     string IdiomaOrigen = "English",
     bool VozOriginalDeFondo = false,
     IReadOnlyList<HablanteDoblaje>? Hablantes = null,
-    IReadOnlyList<FraseDoblaje>? Frases = null)
+    IReadOnlyList<FraseDoblaje>? Frases = null,
+    string? CarpetaSalida = null)
 {
     [JsonIgnore] public IReadOnlyList<HablanteDoblaje> ListaHablantes => Hablantes ?? [];
     [JsonIgnore] public IReadOnlyList<FraseDoblaje> ListaFrases => Frases ?? [];
@@ -94,11 +96,15 @@ public sealed class AlmacenDoblajes(string carpeta)
     public string Frases(string id) => Path.Combine(CarpetaDe(id), "frases");
     public string Salida(string id) => Path.Combine(CarpetaDe(id), "Audio");
 
-    /// <summary>Lo que se exporta: «&lt;nombre&gt; (castellano).mp4», .wav y .srt en la carpeta «Audio».</summary>
-    public string Exportado(ProyectoDoblaje p, string extension) =>
-        Path.Combine(Salida(p.Id), $"{Textos.NombreDeArchivo(p.Nombre, "doblaje")} ({T("castellano")}).{extension}");
+    /// <summary>Donde se guarda lo exportado: la carpeta elegida en «Guardar en» o, si no hay, «Audio» dentro del proyecto.</summary>
+    public string SalidaDe(ProyectoDoblaje p) => string.IsNullOrWhiteSpace(p.CarpetaSalida) ? Salida(p.Id) : p.CarpetaSalida;
 
-    public ProyectoDoblaje Crear(string video, double duracion)
+    /// <summary>Lo que se exporta: «&lt;nombre&gt; (castellano).mp4», .wav y .srt en la carpeta de salida.</summary>
+    public string Exportado(ProyectoDoblaje p, string extension) =>
+        Path.Combine(SalidaDe(p), $"{Textos.NombreDeArchivo(p.Nombre, "doblaje")} ({T("castellano")}).{extension}");
+
+    /// <param name="carpetaSalida">Dónde guardar lo exportado (normalmente, la última carpeta elegida); null = dentro del proyecto.</param>
+    public ProyectoDoblaje Crear(string video, double duracion, string? carpetaSalida = null)
     {
         if (duracion > DuracionMaxima.TotalSeconds)
             throw new InvalidOperationException(T("El vídeo dura {0}; de momento se pueden doblar vídeos de hasta {1} minutos.",
@@ -108,7 +114,8 @@ public sealed class AlmacenDoblajes(string carpeta)
         var id = baseId;
         for (var n = 2; Directory.Exists(CarpetaDe(id)); n++)
             id = $"{baseId}-{n}";
-        var p = new ProyectoDoblaje(id, nombre, video, Math.Round(duracion, 2), DateTimeOffset.Now);
+        var p = new ProyectoDoblaje(id, nombre, video, Math.Round(duracion, 2), DateTimeOffset.Now,
+            CarpetaSalida: string.IsNullOrWhiteSpace(carpetaSalida) ? null : carpetaSalida);
         return Guardar(p);
     }
 

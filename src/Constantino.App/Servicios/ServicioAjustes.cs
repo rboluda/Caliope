@@ -20,7 +20,8 @@ public sealed record AjustesApp(
     string? VozPredeterminada = null,
     bool BuscarActualizaciones = true,
     DateTimeOffset? UltimaComprobacion = null,
-    string? Idioma = null);
+    string? Idioma = null,
+    string? CarpetaDoblajes = null);
 
 /// <summary>Preferencias del usuario, en %LOCALAPPDATA%\Caliope\ajustes.json (fuera de la carpeta de datos, que puede cambiar).</summary>
 public sealed class ServicioAjustes

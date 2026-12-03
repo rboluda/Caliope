@@ -109,16 +109,7 @@ public sealed class Doblador(AlmacenDoblajes almacen, IMotoresDoblaje motores, I
     public async Task<ProyectoDoblaje> PrepararAsync(ProyectoDoblaje p, string? vozPronunciacion, IProgress<EventoDoblaje> progreso,
         CancellationToken ct)
     {
-        Directory.CreateDirectory(almacen.Trabajo(p.Id));
-        if (p.Fase < FaseDoblaje.Separado || !File.Exists(Voces(p)) || !File.Exists(Fondo(p)))
-        {
-            progreso.Report(new EventoDoblaje(T("Sacando el audio del vídeo"), 0.02));
-            if (!File.Exists(AudioOriginal(p)))
-                await audio.ExtraerAudioAsync(p.Video, AudioOriginal(p), ct).ConfigureAwait(false);
-            progreso.Report(new EventoDoblaje(T("Separando la voz de la música y los efectos"), 0.1));
-            await motores.SepararAsync(AudioOriginal(p), Voces(p), Fondo(p), ct).ConfigureAwait(false);
-            p = almacen.Guardar(p with { Fase = FaseDoblaje.Separado });
-        }
+        p = await SepararSiFaltaAsync(p, progreso, ct).ConfigureAwait(false);
 
         if (p.Fase < FaseDoblaje.Transcrito)
         {
@@ -148,6 +139,32 @@ public sealed class Doblador(AlmacenDoblajes almacen, IMotoresDoblaje motores, I
         }
         progreso.Report(new EventoDoblaje(T("Guion listo"), 1));
         return p;
+    }
+
+    /// <summary>
+    /// Separa la voz y el fondo si aún no están (o se quitaron para liberar espacio). Lo demás (guion, frases) se
+    /// conserva: el vídeo es el mismo y los tiempos no cambian.
+    /// </summary>
+    private async Task<ProyectoDoblaje> SepararSiFaltaAsync(ProyectoDoblaje p, IProgress<EventoDoblaje> progreso, CancellationToken ct)
+    {
+        if (p.Fase >= FaseDoblaje.Separado && File.Exists(Voces(p)) && File.Exists(Fondo(p)))
+            return p;
+        Directory.CreateDirectory(almacen.Trabajo(p.Id));
+        progreso.Report(new EventoDoblaje(T("Sacando el audio del vídeo"), 0.02));
+        if (!File.Exists(AudioOriginal(p)))
+        {
+            ComprobarVideo(p);
+            await audio.ExtraerAudioAsync(p.Video, AudioOriginal(p), ct).ConfigureAwait(false);
+        }
+        progreso.Report(new EventoDoblaje(T("Separando la voz de la música y los efectos"), 0.1));
+        await motores.SepararAsync(AudioOriginal(p), Voces(p), Fondo(p), ct).ConfigureAwait(false);
+        return almacen.Guardar(p with { Fase = p.Fase < FaseDoblaje.Separado ? FaseDoblaje.Separado : p.Fase });
+    }
+
+    private static void ComprobarVideo(ProyectoDoblaje p)
+    {
+        if (!File.Exists(p.Video))
+            throw new InvalidOperationException(T("No se encuentra el vídeo original ({0}). Si lo has movido, vuelve a ponerlo en su sitio.", p.Video));
     }
 
     /// <summary>
@@ -231,8 +248,9 @@ public sealed class Doblador(AlmacenDoblajes almacen, IMotoresDoblaje motores, I
     public async Task<ProyectoDoblaje> DetectarHablantesAsync(ProyectoDoblaje p, string? vozPronunciacion, IProgress<EventoDoblaje> progreso,
         CancellationToken ct)
     {
-        if (p.Fase < FaseDoblaje.Transcrito || !File.Exists(Voces(p)))
+        if (p.Fase < FaseDoblaje.Transcrito)
             throw new InvalidOperationException(T("Primero prepara el guion del vídeo."));
+        p = await SepararSiFaltaAsync(p, progreso, ct).ConfigureAwait(false);
         progreso.Report(new EventoDoblaje(T("Distinguiendo a las personas que hablan"), 0.2));
         var turnos = await motores.DetectarHablantesAsync(Voces(p), ct).ConfigureAwait(false);
         var voz = vozPronunciacion ?? p.ListaHablantes.FirstOrDefault()?.VozPronunciacion;
@@ -346,6 +364,9 @@ public sealed class Doblador(AlmacenDoblajes almacen, IMotoresDoblaje motores, I
         IProgress<EventoDoblaje> progreso, CancellationToken ct)
     {
         Directory.CreateDirectory(almacen.Frases(p.Id));
+        // La voz separada hace falta para las referencias y la expresión que falten (si se quitó, se vuelve a separar).
+        if (p.ListaHablantes.Any(h => !File.Exists(Referencia(p, h.Id))) || p.ListaFrases.Any(f => f.Intensidad is null))
+            p = await SepararSiFaltaAsync(p, progreso, ct).ConfigureAwait(false);
         await CrearReferenciasAsync(p, ct).ConfigureAwait(false);
         progreso.Report(new EventoDoblaje(T("Midiendo la expresión de cada frase"), 0));
         p = await CopiarExpresionAsync(p, ct).ConfigureAwait(false);
@@ -401,7 +422,9 @@ public sealed class Doblador(AlmacenDoblajes almacen, IMotoresDoblaje motores, I
         var listas = p.ListaFrases.Where(f => f.Encaje != EncajeFrase.SinGenerar && File.Exists(ArchivoFrase(p, f.Id))).ToList();
         if (listas.Count == 0)
             throw new InvalidOperationException(T("Todavía no hay ninguna frase doblada."));
-        Directory.CreateDirectory(almacen.Salida(p.Id));
+        ComprobarVideo(p);
+        p = await SepararSiFaltaAsync(p, progreso, ct).ConfigureAwait(false);
+        Directory.CreateDirectory(almacen.SalidaDe(p));
         var wav = almacen.Exportado(p, "wav");
         var mp4 = almacen.Exportado(p, "mp4");
         var srt = almacen.Exportado(p, "srt");

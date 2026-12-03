@@ -226,3 +226,23 @@ tomas, voces de pronunciación incluidas (hombre/mujer), RTX 50.
   sirve para los doblajes hechos con la 1.2 (conserva las traducciones).
 - **Pendiente:** elegir sola la voz de pronunciación según la persona (hombre o mujer) cuando en «Mis voces» haya
   de los dos tipos; hoy todas empiezan con la predeterminada y se cambia en el panel.
+
+## 11. Salida y archivos del proyecto (1.8.0, 03/12/2026)
+
+Petición del usuario: un botón visible para ir a la carpeta, un campo de ruta de salida «como en HandBrake» y
+herramientas para gestionar y limpiar lo que genera un doblaje.
+
+- **«Guardar en»** (`ProyectoDoblaje.CarpetaSalida`): carpeta del .mp4, .wav y .srt. Vacía o igual a «Audio» del
+  proyecto se guarda como null (sigue al proyecto si cambia la carpeta de datos). Se escribe, se pega o se elige con
+  «Examinar…». Los doblajes nuevos empiezan con la última carpeta elegida (`AjustesApp.CarpetaDoblajes`) si existe.
+  Debajo, con qué nombre se guarda. «Abrir la carpeta» (con texto) junto al campo y junto a «Ver el vídeo doblado».
+- **«Archivos del proyecto»** (tarjeta plegada, `ArchivosDoblaje`): lo que ocupa cada parte y tres limpiezas, todas a
+  la papelera de Windows. Lo exportado no se toca nunca. Medido en el doblaje de 12:22: 556 MB (375 de trabajo, 25 de
+  frases, 155 exportados).
+  - **Liberar espacio:** `trabajo\audio.wav` (solo se usa para separar) y restos `*_bruto.wav`. No se pierde nada.
+  - **Quitar la voz y el fondo separados:** además `voces.wav` y `fondo.wav`. Se conservan guion, frases y
+    referencias. El doblador los vuelve a sacar del vídeo si hacen falta (`SepararSiFaltaAsync` en preparar,
+    distinguir personas, generar y exportar) sin bajar la fase ni rehacer la transcripción. Las frases no se quitan:
+    ocupan poco (25 MB) y rehacerlas es lo más lento.
+  - **Volver a empezar:** quita `trabajo` y `frases` y deja el proyecto en `Nuevo`, sin frases ni personas.
+  - Sin el vídeo original (se enlaza, no se copia) no se permiten las dos últimas, y exportar avisa con la ruta.

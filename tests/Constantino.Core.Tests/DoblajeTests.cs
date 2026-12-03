@@ -16,6 +16,17 @@ public sealed class DoblajeTests : IDisposable
     public DoblajeTests()
     {
         _almacen = new AlmacenDoblajes(Path.Combine(_carpeta, "Mis doblajes"));
+        // El vídeo original tiene que existir para exportar (los falsos no lo leen).
+        Directory.CreateDirectory(_carpeta);
+        File.WriteAllText(Path.Combine(_carpeta, "v.mp4"), "");
+    }
+
+    private static void APapelera(string ruta)
+    {
+        if (Directory.Exists(ruta))
+            Directory.Delete(ruta, recursive: true);
+        else
+            File.Delete(ruta);
     }
 
     public void Dispose()
@@ -259,6 +270,95 @@ public sealed class DoblajeTests : IDisposable
         Assert.Contains(_audio.Llamadas, l => l == "montar 3 con original");
         Assert.Contains(_audio.Llamadas, l => l.StartsWith("unir", StringComparison.Ordinal));
         Assert.EndsWith("(castellano).mp4", r.Video, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Exporta_en_la_carpeta_elegida_en_guardar_en()
+    {
+        var salida = Path.Combine(_carpeta, "Mis vídeos doblados");
+        var p = _almacen.Crear(Path.Combine(_carpeta, "v.mp4"), 30, salida);
+        p = await Doblador().PrepararAsync(p, null, Sin, CancellationToken.None);
+        p = await Doblador().GenerarAsync(p, RutaVoz, null, Sin, CancellationToken.None);
+
+        var r = await Doblador().ExportarAsync(p, Sin, CancellationToken.None);
+
+        Assert.Equal(salida, Path.GetDirectoryName(r.Video));
+        Assert.True(File.Exists(r.Video));
+        Assert.False(Directory.Exists(_almacen.Salida(p.Id)));
+        Assert.Equal(salida, _almacen.Abrir(p.Id)!.CarpetaSalida);
+        // Sin carpeta elegida, dentro del proyecto como siempre.
+        Assert.Equal(_almacen.Salida("x"), _almacen.SalidaDe(_almacen.Crear(Path.Combine(_carpeta, "x.mp4"), 30, " ")));
+    }
+
+    [Fact]
+    public async Task Liberar_espacio_conserva_guion_y_frases_y_lo_separado_se_rehace_al_exportar()
+    {
+        var p = await Doblador().PrepararAsync(_almacen.Crear(Path.Combine(_carpeta, "v.mp4"), 30), null, Sin, CancellationToken.None);
+        p = await Doblador().GenerarAsync(p, RutaVoz, null, Sin, CancellationToken.None);
+        await Doblador().ExportarAsync(p, Sin, CancellationToken.None);
+        File.WriteAllText(Path.Combine(_almacen.Frases(p.Id), "002_bruto.wav"), "resto");
+        var archivos = new ArchivosDoblaje(_almacen);
+        var antes = archivos.Medir(p);
+        Assert.True(antes.Prescindible > 0 && antes.Separado > 0 && antes.Frases > 0 && antes.Exportado > 0 && antes.HayVideo);
+
+        // Liberar espacio: el audio sacado del vídeo y los restos; nada más.
+        Assert.Equal(antes.Prescindible, archivos.LiberarEspacio(p, APapelera));
+        Assert.False(File.Exists(Doblador().AudioOriginal(p)));
+        Assert.True(File.Exists(Doblador().Voces(p)));
+        Assert.Equal(0, archivos.Medir(p).Prescindible);
+
+        // Quitar lo separado: se conservan el guion, las frases y las referencias.
+        Assert.Equal(antes.Separado, archivos.QuitarSeparado(p, APapelera));
+        Assert.False(File.Exists(Doblador().Voces(p)) || File.Exists(Doblador().Fondo(p)));
+        Assert.True(File.Exists(Doblador().Referencia(p, 1)));
+        Assert.Equal(antes.Frases, archivos.Medir(p).Frases);
+
+        // Retocar y exportar después: vuelve a separar sin perder la traducción ni rehacer frases.
+        p = await Doblador().GenerarAsync(_almacen.Abrir(p.Id)!, RutaVoz, null, Sin, CancellationToken.None);
+        Assert.Equal(3, _motores.Sintesis.Count);
+        await Doblador().ExportarAsync(p, Sin, CancellationToken.None);
+        Assert.Equal(2, _motores.Separaciones);
+        p = _almacen.Abrir(p.Id)!;
+        Assert.Equal(FaseDoblaje.Traducido, p.Fase);
+        Assert.All(p.ListaFrases, f => Assert.StartsWith("es: ", f.Traduccion, StringComparison.Ordinal));
+        Assert.Equal(1, _motores.Transcripciones);
+    }
+
+    [Fact]
+    public async Task Volver_a_empezar_deja_el_proyecto_nuevo_y_conserva_lo_exportado()
+    {
+        var p = await Doblador().PrepararAsync(_almacen.Crear(Path.Combine(_carpeta, "v.mp4"), 30), null, Sin, CancellationToken.None);
+        p = await Doblador().GenerarAsync(p, RutaVoz, null, Sin, CancellationToken.None);
+        var r = await Doblador().ExportarAsync(p, Sin, CancellationToken.None);
+
+        p = new ArchivosDoblaje(_almacen).VolverAEmpezar(p, APapelera);
+
+        Assert.Equal(FaseDoblaje.Nuevo, p.Fase);
+        Assert.Empty(p.ListaFrases);
+        Assert.Empty(p.ListaHablantes);
+        Assert.Equal(p, _almacen.Abrir(p.Id));
+        Assert.False(Directory.Exists(_almacen.Trabajo(p.Id)) || Directory.Exists(_almacen.Frases(p.Id)));
+        Assert.True(File.Exists(r.Video));
+    }
+
+    [Fact]
+    public async Task Sin_el_video_original_no_se_quita_lo_que_haria_falta_para_rehacerlo()
+    {
+        var video = Path.Combine(_carpeta, "movido.mp4");
+        File.WriteAllText(video, "");
+        var p = await Doblador().PrepararAsync(_almacen.Crear(video, 30), null, Sin, CancellationToken.None);
+        File.Delete(video);
+        var archivos = new ArchivosDoblaje(_almacen);
+
+        Assert.False(archivos.Medir(p).HayVideo);
+        Assert.Throws<InvalidOperationException>(() => archivos.QuitarSeparado(p, APapelera));
+        Assert.Throws<InvalidOperationException>(() => archivos.VolverAEmpezar(p, APapelera));
+        Assert.True(File.Exists(Doblador().Voces(p)));
+        // El audio sacado sí sobra: la voz y el fondo ya están separados.
+        Assert.True(archivos.LiberarEspacio(p, APapelera) > 0);
+        p = await Doblador().GenerarAsync(p, RutaVoz, null, Sin, CancellationToken.None);
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Doblador().ExportarAsync(p, Sin, CancellationToken.None));
+        Assert.Contains("movido.mp4", e.Message);
     }
 
     [Fact]

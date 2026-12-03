@@ -7,6 +7,7 @@ using Constantino.App.Servicios;
 using Constantino.Core.Doblaje;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.VisualBasic.FileIO;
 using Microsoft.Win32;
 using Wpf.Ui;
 using Wpf.Ui.Controls;
@@ -87,8 +88,11 @@ public sealed partial class FilaHablante(HablanteDoblaje h, string referencia, B
 
 public sealed record OpcionDoblaje(string Id, string Nombre);
 
+/// <summary>Una parte de los archivos del doblaje: qué es, cuánto ocupa y qué pasa si se quita.</summary>
+public sealed record FilaArchivos(string Nombre, string Tamano, string Explicacion);
+
 public sealed partial class DoblarViewModel(ServicioDoblaje doblaje, ServicioVoces voces, ServicioReproductor reproductor,
-    INavigationService navegacion) : ObservableObject
+    INavigationService navegacion, ServicioAjustes ajustes) : ObservableObject
 {
     /// <summary>Un color por persona, en la lista de frases y en el panel de personas.</summary>
     private static readonly Brush[] Colores = new[] { "#2B88D8", "#E3008C", "#10893E", "#F7630C", "#8764B8", "#C19C00" }
@@ -118,8 +122,26 @@ public sealed partial class DoblarViewModel(ServicioDoblaje doblaje, ServicioVoc
     [ObservableProperty] public partial string? ResumenHablantes { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Libre))]
+    [NotifyPropertyChangedFor(nameof(Libre), nameof(PuedeLiberar), nameof(PuedeQuitarSeparado), nameof(PuedeEmpezar))]
     public partial bool Ocupado { get; set; }
+
+    /// <summary>«Guardar en»: la carpeta donde se exporta (vacía = «Audio» dentro del proyecto).</summary>
+    [ObservableProperty] public partial string? CarpetaSalida { get; set; }
+    [ObservableProperty] public partial string? TextoSalida { get; set; }
+
+    public ObservableCollection<FilaArchivos> Archivos { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PuedeLiberar), nameof(PuedeQuitarSeparado), nameof(PuedeEmpezar))]
+    public partial EspacioDoblaje? Espacio { get; set; }
+
+    [ObservableProperty] public partial string? TituloArchivos { get; set; }
+    [ObservableProperty] public partial string? AvisoVideo { get; set; }
+
+    public bool PuedeLiberar => Libre && Espacio is { Prescindible: > 0 };
+    public bool PuedeQuitarSeparado => Libre && Espacio is { Separado: > 0, HayVideo: true };
+    public bool PuedeEmpezar => Libre && Espacio is { HayVideo: true } e && _proyecto is { } p
+                                && (p.Fase > FaseDoblaje.Nuevo || e.Frases + e.Separado + e.Prescindible > 0);
 
     public bool Libre => !Ocupado;
 
@@ -160,8 +182,6 @@ public sealed partial class DoblarViewModel(ServicioDoblaje doblaje, ServicioVoc
         _proyecto = p;
         Frases.Clear();
         Hablantes.Clear();
-        // El botón «Ver el vídeo doblado» aparece siempre que exista, también al volver a abrir el proyecto.
-        VideoExportado = p is not null && _almacen is not null && File.Exists(_almacen.Exportado(p, "mp4")) ? _almacen.Exportado(p, "mp4") : null;
         if (p is not null && _almacen is not null)
         {
             foreach (var h in p.ListaHablantes)
@@ -180,9 +200,167 @@ public sealed partial class DoblarViewModel(ServicioDoblaje doblaje, ServicioVoc
                     TraduccionCambiada, HablanteDeFraseCambiado));
             }
             VozOriginalDeFondo = p.VozOriginalDeFondo;
+            CarpetaSalida = _almacen.SalidaDe(p);
+        }
+        else
+        {
+            CarpetaSalida = null;
         }
         ActualizarResumen();
+        ActualizarSalida();
+        ActualizarArchivos();
         _cargando = false;
+    }
+
+    /// <summary>El nombre con que se exporta y el botón «Ver el vídeo doblado» (siempre que exista, también al volver a abrirlo).</summary>
+    private void ActualizarSalida()
+    {
+        if (_proyecto is not { } p || _almacen is null)
+        {
+            TextoSalida = VideoExportado = null;
+            return;
+        }
+        TextoSalida = T("Se guarda como «{0} ({1})» en vídeo (.mp4), audio (.wav) y subtítulos (.srt).",
+            Core.Textos.NombreDeArchivo(p.Nombre, "doblaje"), T("castellano"));
+        VideoExportado = File.Exists(_almacen.Exportado(p, "mp4")) ? _almacen.Exportado(p, "mp4") : null;
+    }
+
+    /// <summary>Lo que ocupa cada parte del doblaje (tarjeta «Archivos del proyecto»).</summary>
+    private void ActualizarArchivos()
+    {
+        Archivos.Clear();
+        if (_proyecto is not { } p || _almacen is null)
+        {
+            Espacio = null;
+            TituloArchivos = AvisoVideo = null;
+            return;
+        }
+        var e = new ArchivosDoblaje(_almacen).Medir(p);
+        Espacio = e;
+        TituloArchivos = T("Archivos del proyecto · {0}", EspacioViewModel.Tamano(e.Total));
+        Archivos.Add(new FilaArchivos(T("Lo exportado"), EspacioViewModel.Tamano(e.Exportado),
+            T("El vídeo, el audio y los subtítulos en castellano, en «Guardar en». Desde aquí no se borran nunca.")));
+        Archivos.Add(new FilaArchivos(T("Frases dobladas"), EspacioViewModel.Tamano(e.Frases),
+            T("Cada frase con su voz nueva y la voz original de cada persona. Rehacerlas es lo que más tarda.")));
+        Archivos.Add(new FilaArchivos(T("Voz y fondo separados"), EspacioViewModel.Tamano(e.Separado),
+            T("Hacen falta para exportar y retocar. Si los quitas, se vuelven a sacar del vídeo original (unos minutos).")));
+        Archivos.Add(new FilaArchivos(T("Audio sacado del vídeo"), EspacioViewModel.Tamano(e.Prescindible),
+            T("Ya no hace falta una vez separada la voz: se puede quitar sin perder nada.")));
+        AvisoVideo = e.HayVideo
+            ? null
+            : T("No se encuentra el vídeo original ({0}). Sin él no se puede volver a exportar ni rehacer lo que se quite. Si lo has movido, vuelve a ponerlo en su sitio.", p.Video);
+    }
+
+    partial void OnCarpetaSalidaChanged(string? value)
+    {
+        if (_cargando || _proyecto is null || _almacen is null)
+            return;
+        var ruta = value?.Trim().Trim('"');
+        if (!string.IsNullOrEmpty(ruta) && !Path.IsPathFullyQualified(ruta))
+        {
+            Error = T("«{0}» no es una carpeta completa (por ejemplo, D:\\Vídeos\\Doblados). Usa «Examinar…» para elegirla.", ruta);
+            Recolocar();
+            return;
+        }
+        ruta = string.IsNullOrEmpty(ruta) ? null : Path.TrimEndingDirectorySeparator(ruta);
+        // La carpeta de dentro del proyecto se guarda como «ninguna»: así sigue al proyecto si cambia la carpeta de datos.
+        var elegida = ruta is null || string.Equals(ruta, _almacen.Salida(_proyecto.Id), StringComparison.OrdinalIgnoreCase) ? null : ruta;
+        Error = null;
+        _proyecto = _almacen.Guardar(_proyecto with { CarpetaSalida = elegida });
+        if (elegida is not null)
+            ajustes.Guardar(ajustes.Actual with { CarpetaDoblajes = elegida });
+        if (ruta is null)
+            Recolocar();
+        ActualizarSalida();
+        ActualizarArchivos();
+
+        void Recolocar()
+        {
+            _cargando = true;
+            CarpetaSalida = _almacen.SalidaDe(_proyecto);
+            _cargando = false;
+        }
+    }
+
+    [RelayCommand]
+    private void ExaminarSalida()
+    {
+        if (_proyecto is null || _almacen is null)
+            return;
+        var actual = _almacen.SalidaDe(_proyecto);
+        var dialogo = new OpenFolderDialog
+        {
+            Title = T("¿Dónde guardo el vídeo doblado?"),
+            InitialDirectory = Directory.Exists(actual) ? actual : Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
+        };
+        if (dialogo.ShowDialog() == true)
+            CarpetaSalida = dialogo.FolderName;
+    }
+
+    /// <summary>Quita el audio sacado del vídeo y los restos: no se pierde nada.</summary>
+    [RelayCommand]
+    private Task LiberarEspacioAsync() => LimpiarAsync(null, (a, p) =>
+        (p, T("Liberado: {0}. Está en la papelera de Windows.", EspacioViewModel.Tamano(a.LiberarEspacio(p, APapelera)))));
+
+    [RelayCommand]
+    private Task QuitarSeparadoAsync() => LimpiarAsync(
+        (T("Quitar la voz y el fondo separados"),
+         T("Se liberan {0}. El guion, las frases dobladas y lo exportado se quedan. Si luego retocas una frase o vuelves a exportar, Calíope separará otra vez la voz del vídeo original (unos minutos).",
+             EspacioViewModel.Tamano((Espacio?.Separado ?? 0) + (Espacio?.Prescindible ?? 0))),
+         T("Quitar")),
+        (a, p) => (p, T("Liberado: {0}. Está en la papelera de Windows.", EspacioViewModel.Tamano(a.QuitarSeparado(p, APapelera)))));
+
+    [RelayCommand]
+    private Task VolverAEmpezarAsync() => LimpiarAsync(
+        (T("Volver a empezar"),
+         T("Se quitará todo lo hecho en «{0}»: el guion, la traducción, las personas y las frases dobladas. Lo exportado y el vídeo original se quedan. Doblarlo otra vez tardará lo mismo que la primera.",
+             _proyecto?.Nombre ?? ""),
+         T("Volver a empezar")),
+        (a, p) => (a.VolverAEmpezar(p, APapelera), T("Todo lo hecho está en la papelera de Windows. Pulsa «Doblar vídeo» para empezar de nuevo.")));
+
+    private async Task LimpiarAsync((string Titulo, string Texto, string Boton)? confirmar,
+        Func<ArchivosDoblaje, ProyectoDoblaje, (ProyectoDoblaje Proyecto, string Mensaje)> accion)
+    {
+        if (_proyecto is not { } p || _almacen is not { } almacen || Ocupado)
+            return;
+        if (confirmar is { } c)
+        {
+            var caja = new Wpf.Ui.Controls.MessageBox
+            {
+                Title = c.Titulo,
+                Content = c.Texto,
+                PrimaryButtonText = c.Boton,
+                CloseButtonText = T("Cancelar"),
+            };
+            if (await caja.ShowDialogAsync() != Wpf.Ui.Controls.MessageBoxResult.Primary)
+                return;
+        }
+        Reproductor.Detener();
+        Error = null;
+        Ocupado = true;
+        try
+        {
+            var r = await Task.Run(() => accion(new ArchivosDoblaje(almacen), p));
+            Mensaje = r.Mensaje;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)
+        {
+            Error = e.Message;
+        }
+        finally
+        {
+            Ocupado = false;
+            Mostrar(almacen.Abrir(p.Id));
+        }
+    }
+
+    /// <summary>A la papelera de Windows (archivo o carpeta), como en la página Espacio.</summary>
+    private static void APapelera(string ruta)
+    {
+        if (Directory.Exists(ruta))
+            FileSystem.DeleteDirectory(ruta, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+        else if (File.Exists(ruta))
+            FileSystem.DeleteFile(ruta, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
     }
 
     private void ActualizarResumen()
@@ -309,7 +487,9 @@ public sealed partial class DoblarViewModel(ServicioDoblaje doblaje, ServicioVoc
         {
             var almacen = _almacen ??= await doblaje.AlmacenAsync();
             var duracion = await doblaje.DuracionAsync(dialogo.FileName);
-            var p = almacen.Crear(dialogo.FileName, duracion);
+            // Como en HandBrake: los doblajes nuevos se guardan donde el último (si esa carpeta sigue existiendo).
+            var salida = ajustes.Actual.CarpetaDoblajes is { } c && Directory.Exists(c) ? c : null;
+            var p = almacen.Crear(dialogo.FileName, duracion, salida);
             Proyectos.Insert(0, new OpcionDoblaje(p.Id, p.Nombre));
             ProyectoSeleccionado = Proyectos[0];
         }
@@ -334,7 +514,7 @@ public sealed partial class DoblarViewModel(ServicioDoblaje doblaje, ServicioVoc
         EnPantalla(() =>
         {
             VideoExportado = r.Video;
-            Mensaje = T("Listo: el vídeo doblado está en la carpeta «Audio» del proyecto.");
+            Mensaje = T("Listo: el vídeo doblado está en {0}.", Path.GetDirectoryName(r.Video));
         });
     });
 
@@ -398,7 +578,7 @@ public sealed partial class DoblarViewModel(ServicioDoblaje doblaje, ServicioVoc
     {
         if (_proyecto is not null && _almacen is not null)
         {
-            var carpeta = Directory.Exists(_almacen.Salida(_proyecto.Id)) ? _almacen.Salida(_proyecto.Id) : _almacen.CarpetaDe(_proyecto.Id);
+            var carpeta = Directory.Exists(_almacen.SalidaDe(_proyecto)) ? _almacen.SalidaDe(_proyecto) : _almacen.CarpetaDe(_proyecto.Id);
             Process.Start(new ProcessStartInfo(carpeta) { UseShellExecute = true });
         }
     }
@@ -418,7 +598,9 @@ public sealed partial class DoblarViewModel(ServicioDoblaje doblaje, ServicioVoc
         var caja = new Wpf.Ui.Controls.MessageBox
         {
             Title = T("Borrar el doblaje"),
-            Content = T("Se borrará el proyecto «{0}» con sus frases dobladas y lo exportado. El vídeo original no se toca.", _proyecto.Nombre),
+            Content = string.IsNullOrEmpty(_proyecto.CarpetaSalida)
+                ? T("Se borrará el proyecto «{0}» con sus frases dobladas y lo exportado. El vídeo original no se toca.", _proyecto.Nombre)
+                : T("Se borrará el proyecto «{0}» con sus frases dobladas. Lo exportado en {1} y el vídeo original no se tocan.", _proyecto.Nombre, _proyecto.CarpetaSalida),
             PrimaryButtonText = T("Borrar"),
             CloseButtonText = T("Cancelar"),
         };
